@@ -32,6 +32,10 @@ with sync_playwright() as engine:
     upload("\r\n".join(rows).encode())
     page.get_by_text("Test, Customer", exact=False).wait_for()
     assert page.locator("article").count() == 1
+    summary = page.inner_text("#notice")
+    assert "6 rows skipped" in summary and "Duplicate 1" in summary
+    assert all(private not in summary for private in ["Customer", "#44", "90000", "1200"])
+    assert page.evaluate("document.body.scrollWidth <= innerWidth")
     page.evaluate("window.open = url => {window.draftURL = url}")
     page.click("article button")
     page.click("#send")
@@ -46,9 +50,21 @@ with sync_playwright() as engine:
     assert page.input_value("article select") == "Confirmed"
     page.select_option("#filter", "Pending")
     assert page.locator("article").count() == 0
+    page.fill("#query", "Customer")
+    upload((header + "\n" + variants[3]).encode())
+    page.get_by_text("1 row skipped", exact=False).wait_for()
+    assert "Non-COD 1" in page.inner_text("#notice")
+    assert page.input_value("#query") == "Customer" and page.input_value("#filter") == "Pending"
+    assert page.evaluate("orders.length === 1 && orders[0].status === 'Confirmed'")
     upload(b"bad data")
     page.get_by_text("Missing column:", exact=False).wait_for()
-    assert page.evaluate("orders.length === 1")
+    assert page.input_value("#query") == "Customer" and page.input_value("#filter") == "Pending"
+    assert page.evaluate("orders.length === 1 && orders[0].status === 'Confirmed'")
+    upload(saved)
+    page.get_by_text("CSV imported", exact=False).wait_for()
+    assert "skipped" not in page.inner_text("#notice")
+    assert page.input_value("#query") == "Customer" and page.input_value("#filter") == "Pending"
+    assert page.locator("article").count() == 0
     assert page.evaluate("""progress([{...orders[0],name:'=1+1'}]).includes("'=1+1")""")
     assert not errors and not requests, (errors, requests)
     browser.close()

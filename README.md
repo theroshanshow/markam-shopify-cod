@@ -28,6 +28,19 @@ Required headers are Name, Payment Method, Total, Currency, Financial Status, Fu
 
 Only pending, unfulfilled INR orders with blank cancellation dates and payment method COD, Cash on Delivery or Cash on Delivery (COD) are included. The first matching row per order name wins. Custom gateways and mixed payments are skipped. Use a standard Shopify export with a decimal point and no thousands separators. File limit is 10 MB.
 
+The import notice shows counts only. Each nonblank row gets the first reason that applies, in this order.
+
+1. Missing order name
+2. Duplicate of an already accepted order
+3. Missing or non-COD payment method
+4. Cancelled
+5. Fulfillment status other than unfulfilled
+6. Payment status other than pending
+7. Invalid total
+8. Missing or non-INR currency
+
+A skipped row leaves its order name available for a later eligible row. Imports keep the current search and status filter. An invalid file or a file with no matching orders leaves the queue intact.
+
 The draft uses the exported total. Check any discounts, edits and balance due separately. Only Indian mobile numbers with 10 digits or country code 91 are supported. Invalid numbers disable WhatsApp.
 
 ## Privacy
@@ -46,6 +59,6 @@ Optional browser smoke test with Python and Playwright (WhatsApp is mocked).
     python -m playwright install chromium
     python test.py
 
-Contributions welcome. Open an issue with synthetic input, expected results and actual results. For pull requests, add a regression test and check narrow screens. Ideas include custom payment method mapping, a skipped-order report and additional Indian languages.
+Contributions welcome. Open an issue with synthetic input, expected results and actual results. For pull requests, add a regression test and check narrow screens. Ideas include custom payment method mapping and additional Indian languages.
 
 Released under the MIT License.

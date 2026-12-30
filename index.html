@@ -74,26 +74,42 @@ function phone(value) {
   const digits = value.replace(/^[']/, '').replace(/[ ()+.-]/g,'');
   return /^(91)?[6-9]\d{9}$/.test(digits) ? '91'+digits.slice(-10) : '';
 }
-function parse(text) {
+function parseImport(text) {
   const [head=[], ...rows] = csv(text);
   const keys = head.map(s=>s.toLowerCase());
   for (const key of ['name','payment method','total','currency','financial status','fulfillment status','cancelled at']) {
     if (!keys.includes(key)) throw Error('Missing column: '+key+'. Choose a Shopify orders CSV.');
   }
   const unique = new Map();
+  const skipped={missing:0,duplicate:0,nonCod:0,cancelled:0,fulfillment:0,payment:0,total:0,currency:0};
   for (const row of rows) {
     const get = key => row[keys.indexOf(key)] || '';
     const id = get('name');
-    if (!id || unique.has(id) || !get('payment method')) continue;
-    if (!/^(cod|cash on delivery( *\(cod\))?)$/i.test(get('payment method')) ||
-        !/^pending$/i.test(get('financial status')) || get('cancelled at') ||
-        !/^unfulfilled$/i.test(get('fulfillment status')) ||
-        !/^inr$/i.test(get('currency')) || !/^\d+(\.\d{1,2})?$/.test(get('total'))) continue;
+    if (!id) {skipped.missing++; continue}
+    if (unique.has(id)) {skipped.duplicate++; continue}
+    if (!/^(cod|cash on delivery( *\(cod\))?)$/i.test(get('payment method'))) {skipped.nonCod++; continue}
+    if (get('cancelled at')) {skipped.cancelled++; continue}
+    if (!/^unfulfilled$/i.test(get('fulfillment status'))) {skipped.fulfillment++; continue}
+    if (!/^pending$/i.test(get('financial status'))) {skipped.payment++; continue}
+    if (!/^\d+(\.\d{1,2})?$/.test(get('total'))) {skipped.total++; continue}
+    if (!/^inr$/i.test(get('currency'))) {skipped.currency++; continue}
     const status = get('markam status');
     unique.set(id,{id,name:get('shipping name'),mobile:phone(get('shipping phone') || get('phone')),
       amount:get('total'),status:states.includes(status)?status:states[0],demo:get('markam demo')==='yes'});
   }
-  return [...unique.values()];
+  return {orders:[...unique.values()],skipped};
+}
+function parse(text) {
+  return parseImport(text).orders;
+}
+function skipSummary(skipped) {
+  const labels={missing:'Missing order name',duplicate:'Duplicate',nonCod:'Non-COD',
+    cancelled:'Cancelled',fulfillment:'Not marked unfulfilled',payment:'Payment not pending',
+    total:'Invalid total',currency:'Invalid currency'};
+  const count=Object.values(skipped).reduce((sum,n)=>sum+n,0);
+  if (!count) return '';
+  const details=Object.entries(skipped).filter(([,n])=>n).map(([key,n])=>labels[key]+' '+n);
+  return count+(count===1?' row skipped':' rows skipped')+' · '+details.join(' · ')+'. ';
 }
 function progress(data) {
   const quote = v => '"' + (/^[=+@-]/.test(v) ? "'" : '') + v.replaceAll('"','""') + '"';
@@ -147,11 +163,13 @@ function render() {
   $('more').hidden=matches.length<=limit;
   $('save').disabled=!orders.length;
 }
-function replace(data,label) {
+function replace(data,label,{summary='',keepFilters=false}={}) {
   if (orders.length && !confirm('Replace this queue? Unsaved changes will be lost.')) return;
   orders=data;
-  $('query').value=''; $('filter').selectedIndex=0; limit=50;
-  $('notice').textContent=label+' · '+orders.length+' orders. Only pending, unfulfilled INR COD orders are included. Export before closing.';
+  if (!keepFilters) {$('query').value=''; $('filter').selectedIndex=0}
+  limit=50;
+  $('notice').textContent=label+' · '+orders.length+(orders.length===1?' order. ':' orders. ')+
+    summary+'Export before closing.';
   render();
 }
 $('file').onchange=async e=>{
@@ -160,9 +178,10 @@ $('file').onchange=async e=>{
   e.target.value='';
   try {
     if (file.size>10000000) throw Error('Choose a CSV under 10 MB.');
-    const data=parse(await file.text());
-    if (!data.length) throw Error('No matching pending COD orders. Your current queue is unchanged.');
-    replace(data,'CSV imported');
+    const {orders:data,skipped}=parseImport(await file.text());
+    const summary=skipSummary(skipped);
+    if (!data.length) throw Error(summary+'No matching pending COD orders. Your current queue is unchanged.');
+    replace(data,'CSV imported',{summary,keepFilters:true});
   } catch(err) {$('notice').textContent=err.message}
 };
 $('demo').onclick=()=>replace(parse(example).map(o=>({...o,demo:true})),'Sample mode');
